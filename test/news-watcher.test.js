@@ -9,7 +9,7 @@ const sources = require('../src/news/sources');
 const settings = require('../src/news/settings');
 const post = require('../src/news/post');
 const { createNewsWatcher, MAX_POSTS_PER_CHECK } = require('../src/news/watcher');
-const { pageImage } = require('../src/news/articleImage');
+const { pageImage, createArticleImages, PAGE_USER_AGENT } = require('../src/news/articleImage');
 
 const GUILD = '300000000000000191';
 const GUILD2 = '300000000000000192';
@@ -279,5 +279,46 @@ test('ANN news gets the picture from its page, read once for every server; a blo
     assert.equal(h.sent.length, 4, 'both stories to both servers');
     const images = h.sent.map((payload) => payload.embeds[0].toJSON().image?.url || null);
     assert.deepEqual(images, [null, `${ANN_CDN}/thumbnails/max600x600/cms/news.10/1/kv.jpg`, null, `${ANN_CDN}/thumbnails/max600x600/cms/news.10/1/kv.jpg`]);
-    assert.equal(h.pageFetches.length, 2, 'each page read once, shared by both servers');
+    assert.equal(h.pageFetches.filter((url) => url === pictured).length, 1, 'a found picture is read once, shared by both servers');
+    assert.equal(h.pageFetches.length, 3, 'a blocked page is tried again rather than remembered');
+});
+
+test('ANN head tags as served: image_src (1200x630) wins, then og:image, then twitter:image, then a //cdn story picture', () => {
+    const story = 'https://www.animenewsnetwork.com/news/2026-11-30/cross-infinite-world-licenses/.244332';
+    const file = 'cms/news.10/244332/i-sell-one-night-dreams-so-why-does-the-hero-want-forever-vol.1.jpg';
+    const og = `<meta property="og:image" content="https://www.animenewsnetwork.com/thumbnails/crop600x315gH3/${file}">`;
+    const tw = `<meta name="twitter:image" content="https://www.animenewsnetwork.com/thumbnails/crop600x315gH3/${file}">`;
+    const src = `<link rel="image_src" href="https://www.animenewsnetwork.com/thumbnails/crop1200x630gH3/${file}">`;
+    const body = `<body><img src="//cdn.animenewsnetwork.com/thumbnails/max300x600/${file}"></body>`;
+    assert.equal(pageImage(`<head>${og}${tw}${src}</head>${body}`, story), `https://www.animenewsnetwork.com/thumbnails/crop1200x630gH3/${file}`);
+    assert.equal(pageImage(`<head>${og}${tw}</head>${body}`, story), `https://www.animenewsnetwork.com/thumbnails/crop600x315gH3/${file}`);
+    assert.equal(pageImage(`<head>${tw}</head>${body}`, story), `https://www.animenewsnetwork.com/thumbnails/crop600x315gH3/${file}`);
+    assert.equal(pageImage(`<head></head>${body}`, story), `https://cdn.animenewsnetwork.com/thumbnails/max300x600/${file}`);
+    assert.equal(pageImage('<meta property="og:image" content="https://x.example/images/silicon-valley.jpg">', story),
+        'https://x.example/images/silicon-valley.jpg', 'a word containing "icon" is not a logo');
+});
+
+test('story pages are read like a browser, with a timeout, and every result is logged', async () => {
+    const calls = [];
+    const logs = [];
+    let fail = true;
+    const images = createArticleImages({
+        fetchPage: async (url, options) => {
+            calls.push(options);
+            if (fail) throw new Error('The blog answered with error 403.');
+            return { url, body: '<link rel="image_src" href="https://cdn.example/a.jpg">' };
+        },
+        log: (line) => logs.push(line),
+    });
+    const source = { pageImage: true };
+    const item = { link: 'https://www.animenewsnetwork.com/news/x/.1' };
+    assert.equal((await images.withImage(source, item)).image, undefined, 'a failed read posts without a picture');
+    fail = false;
+    assert.equal((await images.withImage(source, item)).image, 'https://cdn.example/a.jpg', 'and is tried again next time');
+    assert.equal(calls[0].userAgent, PAGE_USER_AGENT);
+    assert.match(calls[0].accept, /^text\/html/);
+    assert.equal(calls[0].timeoutMs, 10000);
+    assert.match(logs[0], /could not read the picture.*403/);
+    assert.match(logs[1], /picture for .*: https:\/\/cdn\.example\/a\.jpg/);
+    assert.equal((await images.withImage({ pageImage: false }, item)).image, undefined, 'other sites are left alone');
 });

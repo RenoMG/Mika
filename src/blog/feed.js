@@ -317,11 +317,11 @@ async function readText(response, maxBytes = MAX_FEED_BYTES) {
 }
 
 // One GET with conditional headers. Redirects are followed by hand so each hop is checked.
-async function fetchFeed(address, { etag = '', lastModified = '', fetchImpl = globalThis.fetch, lookup, timeoutMs = FETCH_TIMEOUT_MS } = {}) {
+async function fetchFeed(address, { etag = '', lastModified = '', fetchImpl = globalThis.fetch, lookup, timeoutMs = FETCH_TIMEOUT_MS, userAgent = USER_AGENT, accept = ACCEPT } = {}) {
     let current = address;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
         await assertPublicUrl(current, { lookup });
-        const headers = { 'user-agent': USER_AGENT, accept: ACCEPT };
+        const headers = { 'user-agent': userAgent, accept };
         if (etag) headers['if-none-match'] = etag;
         if (lastModified) headers['if-modified-since'] = lastModified;
         let response;
