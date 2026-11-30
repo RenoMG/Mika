@@ -9,6 +9,7 @@ const sources = require('../src/news/sources');
 const settings = require('../src/news/settings');
 const post = require('../src/news/post');
 const { createNewsWatcher, MAX_POSTS_PER_CHECK } = require('../src/news/watcher');
+const { pageImage } = require('../src/news/articleImage');
 
 const GUILD = '300000000000000191';
 const GUILD2 = '300000000000000192';
@@ -93,12 +94,13 @@ test('the news message: line above, site-coloured embed, read button, and only t
 
 // ---------------------------------------------------------------- watching
 
-function harness({ feeds = {}, configs = {}, canPost = true, failSend = 0 } = {}) {
+function harness({ feeds = {}, pages = {}, configs = {}, canPost = true, failSend = 0 } = {}) {
     let now = NOW;
     const state = new Map();
     const sent = [];
     const logs = [];
     const fetches = [];
+    const pageFetches = [];
     let failures = failSend;
     const channel = {
         id: CHANNEL,
@@ -124,6 +126,11 @@ function harness({ feeds = {}, configs = {}, canPost = true, failSend = 0 } = {}
             if (!feeds[id]) throw new Error('down');
             return { body: rss(feeds[id]), etag: '', lastModified: '' };
         },
+        fetchPage: async (url) => {
+            pageFetches.push(url);
+            if (pages[url] == null) throw new Error('blocked');
+            return { url, body: pages[url] };
+        },
         store: {
             get: async (id) => state.get(id) || null,
             save: async (id, fields) => state.set(id, { ...(state.get(id) || { GuildID: id }), ...fields }),
@@ -137,7 +144,7 @@ function harness({ feeds = {}, configs = {}, canPost = true, failSend = 0 } = {}
     });
     watcher.start({ user: { id: 'bot' }, channels: { cache: new Map([[CHANNEL, channel]]) }, guilds: { cache: new Map([[GUILD, {}], [GUILD2, {}]]) } });
     return {
-        watcher, sent, logs, state, fetches, feeds, guildConfigs,
+        watcher, sent, logs, state, fetches, pageFetches, feeds, guildConfigs,
         advance: (ms) => { now += ms; },
         titles: () => sent.map((payload) => payload.embeds[0].toJSON().title),
     };
@@ -237,4 +244,40 @@ test('the preview is the newest news from the followed sites, and never pings', 
     assert.deepEqual(payload.allowedMentions.roles, []);
     assert.match((await h.watcher.preview({ ...config, NewsSources: [] })).error, /Pick at least one/);
     assert.match((await h.watcher.preview({ ...config, NewsSources: [{ Source: 'ann' }] })).error, /couldn't reach Anime News Network/);
+});
+
+// ---------------------------------------------------------------- article pictures
+
+// Shaped like a real ANN story page: the lead picture, plus smaller sidebar thumbnails of other stories.
+const ANN_CDN = 'https://cdn.animenewsnetwork.com';
+const annPage = ({ og = '' } = {}) => `<html><head>${og ? `<meta property="og:image" content="${og}">` : ''}`
+    + `<link rel="icon" href="/favicon.ico"></head><body><img src="${ANN_CDN}/stylesheets/img/logo.short.png">`
+    + `<img src="${ANN_CDN}/thumbnails/crop348x200gRB/cms/review.2/243707/samurai-ballerina-promo.jpg">`
+    + `<img src="${ANN_CDN}/thumbnails/max300x600/cms/news.10/242891/golden-kamuy-karafuto.jfif.jpeg">`
+    + `<div class="meat"><img src="/thumbnails/max600x600/cms/news.10/243635/karafutopursuit-kv.jpg"></div></body></html>`;
+const ANN_STORY = 'https://www.animenewsnetwork.com/news/2026-11-29/live-action-golden-kamuy-series/.244312';
+
+test('an ANN story page: its og:image, else its largest story picture, never the logo', () => {
+    assert.equal(pageImage(annPage({ og: `${ANN_CDN}/thumbnails/max1000x1500/cms/news.10/243635/kv.jpg` }), ANN_STORY),
+        `${ANN_CDN}/thumbnails/max1000x1500/cms/news.10/243635/kv.jpg`);
+    assert.equal(pageImage(annPage(), ANN_STORY), 'https://www.animenewsnetwork.com/thumbnails/max600x600/cms/news.10/243635/karafutopursuit-kv.jpg');
+    assert.equal(pageImage(annPage({ og: `${ANN_CDN}/stylesheets/img/logo.short.png` }), ANN_STORY),
+        'https://www.animenewsnetwork.com/thumbnails/max600x600/cms/news.10/243635/karafutopursuit-kv.jpg', 'a logo share card is skipped');
+    assert.equal(pageImage(`<html><body><img src="${ANN_CDN}/stylesheets/img/logo.short.png"></body></html>`, ANN_STORY), '');
+});
+
+test('ANN news gets the picture from its page, read once for every server; a blocked page still posts', async () => {
+    const annItem = (slug, minutesAgo) => ({ title: slug, link: `https://www.animenewsnetwork.com/news/2026-11-26/${slug}/.1`, at: at(minutesAgo), categories: ['Anime'] });
+    const both = { NewsSources: [{ Source: 'ann' }] };
+    const pictured = 'https://www.animenewsnetwork.com/news/2026-11-26/with-picture/.1';
+    const pages = { [pictured]: annPage({ og: `${ANN_CDN}/thumbnails/max600x600/cms/news.10/1/kv.jpg` }) };
+    const h = harness({ feeds: { ann: [annItem('seed', 60)] }, pages, configs: { [GUILD]: both, [GUILD2]: both } });
+    await h.watcher.runAll();
+    h.feeds.ann.unshift(annItem('with-picture', 2), annItem('no-page', 3));
+    h.advance(10 * 60000);
+    await h.watcher.runAll();
+    assert.equal(h.sent.length, 4, 'both stories to both servers');
+    const images = h.sent.map((payload) => payload.embeds[0].toJSON().image?.url || null);
+    assert.deepEqual(images, [null, `${ANN_CDN}/thumbnails/max600x600/cms/news.10/1/kv.jpg`, null, `${ANN_CDN}/thumbnails/max600x600/cms/news.10/1/kv.jpg`]);
+    assert.equal(h.pageFetches.length, 2, 'each page read once, shared by both servers');
 });
