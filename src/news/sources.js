@@ -42,6 +42,8 @@ const SOURCES = [
         home: 'https://www.animenewsnetwork.com/news/',
         feed: 'https://www.animenewsnetwork.com/news/rss.xml?ann-edition=w',
         defaultOn: true,
+        // The feed has no pictures; each story's picture is read from its page.
+        pageImage: true,
         // News lives under /news/ and /interest/; reviews, columns, and features have their own paths.
         isNews: (item) => /^\/(news|interest)\//.test(pathOf(item.link)) && !hasCategory(item, NOT_NEWS),
     },

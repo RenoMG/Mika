@@ -12,6 +12,7 @@
 const { fetchFeed, parseFeed } = require('../blog/feed');
 const { canPost } = require('../blog/watcher');
 const { newsMessage: buildMessage } = require('./post');
+const { createArticleImages } = require('./articleImage');
 const { SOURCES, cleanLink } = require('./sources');
 const { newsChannel, newsEnabled, newsMessage, newsRole, newsSources } = require('./settings');
 const { redact } = require('../utils/redact');
@@ -63,6 +64,7 @@ function cleanFeed(feed) {
 
 function createNewsWatcher({
     fetch = fetchFeed,
+    fetchPage = fetchFeed,
     store = mongoStore,
     readConfig = readGuildConfig,
     loadEnabled = loadEnabledGuilds,
@@ -82,6 +84,7 @@ function createNewsWatcher({
     const chains = new Map();
     const noted = new Set();
     const feeds = new Map();
+    const articleImages = createArticleImages({ fetchPage, log: (message) => note(`image:${message}`, redact(message)) });
 
     function note(key, message) {
         if (noted.has(key)) return;
@@ -195,7 +198,8 @@ function createNewsWatcher({
                 const roleId = newsRole(config);
                 for (const entry of toPost) {
                     try {
-                        await channel.send(buildMessage(entry.source, entry.feed, entry.item, { template, roleId }));
+                        const item = await articleImages.withImage(entry.source, entry.item);
+                        await channel.send(buildMessage(entry.source, entry.feed, item, { template, roleId }));
                         posted.add(`${entry.source.id}:${entry.item.id}`);
                     } catch (error) {
                         note(`${guildId}:send`, `Anime News skipped server ${guildId} (send): ${redact(error && error.message ? error.message : error)}`);
@@ -298,7 +302,8 @@ function createNewsWatcher({
                 ? `I couldn't reach ${failed.join(', ')} right now. Try again in a few minutes.`
                 : 'None of the followed sites has news in its feed right now.' };
         }
-        const payload = buildMessage(newest.source, newest.feed, newest.item, { template: newsMessage(config), roleId: newsRole(config) });
+        const item = await articleImages.withImage(newest.source, newest.item);
+        const payload = buildMessage(newest.source, newest.feed, item, { template: newsMessage(config), roleId: newsRole(config) });
         payload.allowedMentions = { parse: [], users: [], roles: [], repliedUser: false };
         return { payload };
     }
