@@ -10,12 +10,12 @@
 // - At most 5 stories go out per pass, oldest first. The rest wait for the next
 //   pass, as long as they are still fresh.
 const { fetchFeed, parseFeed } = require('../blog/feed');
-const { canPost } = require('../blog/watcher');
 const { newsMessage: buildMessage } = require('./post');
 const { createArticleImages } = require('./articleImage');
 const { SOURCES, cleanLink } = require('./sources');
 const { newsChannel, newsEnabled, newsMessage, newsRole, newsSources } = require('./settings');
 const { redact } = require('../utils/redact');
+const { canPost, createGuildLoop, createNotes, resolveChannel } = require('../utils/guildLoop');
 const { snowflake } = require('../utils/safeId');
 
 const CHECK_INTERVAL_MS = 10 * 60000;
@@ -46,17 +46,6 @@ async function readGuildConfig(guildId) {
     return require('../utils/getGuildConfig').getGuildConfig(guildId, { readOnly: true });
 }
 
-async function resolveChannel(client, channelId) {
-    const cached = client?.channels?.cache?.get?.(channelId);
-    if (cached) return cached;
-    if (typeof client?.channels?.fetch !== 'function') return null;
-    try {
-        return await client.channels.fetch(channelId);
-    } catch (error) {
-        return null;
-    }
-}
-
 // The feed's items with tracking tags removed from their links.
 function cleanFeed(feed) {
     return { ...feed, items: feed.items.map((item) => ({ ...item, link: cleanLink(item.link) })) };
@@ -77,32 +66,10 @@ function createNewsWatcher({
     feedMaxAgeMs = FEED_MAX_AGE_MS,
     log = (...args) => console.error(...args),
 } = {}) {
-    let client = null;
-    let started = false;
-    let timer = null;
-    let lifecycle = 0;
-    const chains = new Map();
-    const noted = new Set();
+    const loop = createGuildLoop({ label: 'Anime News', check, loadEnabled, setTimer, clearTimer, intervalMs, firstCheckMs, log });
+    const { note, clear: clearNotes } = createNotes(log);
     const feeds = new Map();
     const articleImages = createArticleImages({ fetchPage, log: (message) => note(`image:${message}`, redact(message)) });
-
-    function note(key, message) {
-        if (noted.has(key)) return;
-        noted.add(key);
-        log(message);
-    }
-    function clearNotes(prefix) {
-        for (const key of [...noted]) if (key.startsWith(prefix)) noted.delete(key);
-    }
-
-    function serial(guildId, task) {
-        const previous = chains.get(guildId) || Promise.resolve();
-        const next = previous.catch(() => {}).then(task);
-        const tail = next.catch(() => {});
-        chains.set(guildId, tail);
-        tail.finally(() => { if (chains.get(guildId) === tail) chains.delete(guildId); }).catch(() => {});
-        return next;
-    }
 
     function sourceById(id) {
         return sources.find((source) => source.id === id) || null;
@@ -189,8 +156,8 @@ function createNewsWatcher({
         const posted = new Set();
         let failed = false;
         if (toPost.length) {
-            const channel = await resolveChannel(client, channelId);
-            if (!channel || !canPost(channel, client)) {
+            const channel = await resolveChannel(loop.client, channelId);
+            if (!channel || !canPost(channel, loop.client)) {
                 note(`${guildId}:channel`, `Anime News skipped server ${guildId} (channel): Mika needs View Channel, Send Messages, and Embed Links in the news channel.`);
                 failed = true;
             } else {
@@ -231,60 +198,6 @@ function createNewsWatcher({
         return { posted: posted.size, waiting: waiting.size, seeded };
     }
 
-    async function runAll(cycle) {
-        let ids;
-        try {
-            ids = await loadEnabled();
-        } catch (error) {
-            log('Anime News could not load servers.', redact(error));
-            return;
-        }
-        for (const guildId of ids) {
-            if (!started || cycle !== lifecycle) return;
-            const guilds = client?.guilds?.cache;
-            if (guilds && typeof guilds.has === 'function' && !guilds.has(guildId)) continue;
-            await serial(guildId, () => check(guildId)).catch((error) => log('Anime News check failed.', redact(error)));
-        }
-    }
-
-    function schedule(cycle, delay) {
-        timer = setTimer(async () => {
-            timer = null;
-            if (!started || cycle !== lifecycle) return;
-            await runAll(cycle);
-            if (started && cycle === lifecycle) schedule(cycle, intervalMs);
-        }, delay);
-        timer?.unref?.();
-    }
-
-    function start(nextClient) {
-        if (started) return;
-        // One process does the checking. Other shards would post every story again.
-        const shardIds = nextClient?.shard?.ids;
-        if (Array.isArray(shardIds) && shardIds.length && shardIds[0] !== 0) return;
-        client = nextClient;
-        started = true;
-        lifecycle += 1;
-        schedule(lifecycle, firstCheckMs);
-    }
-
-    function stopAll() {
-        started = false;
-        lifecycle += 1;
-        if (timer) clearTimer(timer);
-        timer = null;
-    }
-
-    // After a /config change: record new sites (or post anything new) right away.
-    function syncGuild(guildId) {
-        const id = snowflake(guildId);
-        if (!started || !id) return Promise.resolve(null);
-        return serial(id, () => check(id)).catch((error) => {
-            log('Anime News check failed.', redact(error));
-            return null;
-        });
-    }
-
     // The newest news story from the followed sites, as it would be sent, without pinging anyone.
     async function preview(config) {
         const followed = newsSources(config).map(sourceById).filter(Boolean);
@@ -309,13 +222,13 @@ function createNewsWatcher({
     }
 
     return {
-        start,
-        stopAll,
-        check: (guildId) => serial(guildId, () => check(guildId)),
-        syncGuild,
+        start: loop.start,
+        stopAll: loop.stopAll,
+        check: loop.check,
+        syncGuild: loop.syncGuild,
         preview,
-        runAll: () => runAll(lifecycle),
-        get started() { return started; },
+        runAll: loop.runAll,
+        get started() { return loop.started; },
     };
 }
 

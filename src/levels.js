@@ -42,12 +42,13 @@ class DiscordXp {
     const amount = parseInt(xp, 10);
     if (!Number.isFinite(amount) || amount === 0) throw new TypeError('An amount of xp was not provided/was invalid.');
 
+    const now = options.now ?? Date.now();
     const filter = { userID: userKey, guildID: guildKey };
     if (options.cooldownMs) {
-      filter.$or = [{ lastAwardAt: { $exists: false } }, { lastAwardAt: { $lte: new Date(options.now - options.cooldownMs) } }];
+      filter.$or = [{ lastAwardAt: { $exists: false } }, { lastAwardAt: { $lte: new Date(now - options.cooldownMs) } }];
     }
     const update = [
-      { $set: { userID: userKey, guildID: guildKey, ...(options.cooldownMs ? { lastAwardAt: new Date(options.now) } : {}), xp: { $max: [0, { $add: [{ $ifNull: ['$xp', 0] }, amount] }] }, lastUpdated: new Date() } },
+      { $set: { userID: userKey, guildID: guildKey, ...(options.cooldownMs ? { lastAwardAt: new Date(now) } : {}), xp: { $max: [0, { $add: [{ $ifNull: ['$xp', 0] }, amount] }] }, lastUpdated: new Date() } },
       { $set: { level: { $floor: { $multiply: [0.1, { $sqrt: '$xp' }] } } } },
     ];
     let before;

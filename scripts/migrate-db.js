@@ -1,12 +1,10 @@
-require('dotenv').config();
+require('../src/env').loadEnv();
 const mongoose = require('mongoose');
-const { applyBrandEnv } = require('../src/brand');
+const { mainConnectOptions } = require('../src/db/options');
 const { redact } = require('../src/utils/redact');
-applyBrandEnv();
 async function main() {
     if (!process.env.MIKADATABASE) throw new Error('MIKADATABASE is required.');
-    mongoose.set('autoIndex', false);
-    await mongoose.connect(process.env.MIKADATABASE, { dbName: process.env.MIKADATABASENAME || 'mika', serverSelectionTimeoutMS: 10000 });
+    await mongoose.connect(process.env.MIKADATABASE, mainConnectOptions({ appName: 'mika-migrate' }));
     const migrations = require('../src/db/migrations');
     try {
         if (process.argv.includes('--apply')) { await migrations.migrate(); console.log('Migration and indexes complete.'); }

@@ -1,11 +1,10 @@
 const { Client, Collection, GatewayIntentBits } = require('discord.js');
 const fs = require('fs');
 const path = require('path');
-const { config } = require('dotenv');
+const { loadEnv } = require('./env');
+const { missingRequiredEnv } = require('./brand');
 
-config({ path: path.join(__dirname, '..', '.env') });
-const { applyBrandEnv, missingRequiredEnv } = require('./brand');
-applyBrandEnv();
+loadEnv();
 
 const missingEnv = missingRequiredEnv();
 if (missingEnv.length) {
@@ -69,7 +68,7 @@ async function shutdown() {
   require('./news/watcher').stopNewsWatcher();
   require('./releases/watcher').stopReleaseWatcher();
   require('./activity/weekly').stopWeeklyTop();
-  client.destroy();
+  await client.destroy();
   await require('./db/cacheConnection').closeCacheConnection();
   await require('mongoose').disconnect();
   process.exit(0);

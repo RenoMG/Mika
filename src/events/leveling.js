@@ -144,25 +144,25 @@ async function awardMessageXp(message, options = {}) {
         return { awarded: false, reason: 'channel' };
     }
 
-    // Every message in a channel that earns XP counts, cooldown or not. A failed
-    // count is logged and never blocks the XP.
-    let counted = false;
-    try {
-        await countMessage(message.author.id, message.guild.id, { now });
-        counted = true;
-    } catch (error) {
+    // Every message in a channel that earns XP counts, cooldown or not. The count
+    // runs alongside the XP write; a failed count is logged and never blocks the XP.
+    const counting = countMessage(message.author.id, message.guild.id, { now }).then(() => true, (error) => {
         console.error('Message count failed.', error);
-    }
+        return false;
+    });
 
-    if (onCooldown(message.guild.id, message.author.id, now)) return { awarded: false, reason: 'cooldown', counted };
+    if (onCooldown(message.guild.id, message.author.id, now)) return { awarded: false, reason: 'cooldown', counted: await counting };
     // Reserved before the next await, so two messages at once cannot both earn XP.
     markCooldown(message.guild.id, message.author.id, now);
 
     const xp = options.xp ?? rollXp();
     // One write awards the xp and reports the totals, so a jump of more than one level can say 3 → 5.
-    const award = await Levels.awardXp(message.author.id, message.guild.id, xp, { cooldownMs: XP_COOLDOWN_MS, now });
+    // The cooldown filter in that write also covers other shards and restarts.
+    const [award, counted] = await Promise.all([
+        Levels.awardXp(message.author.id, message.guild.id, xp, { cooldownMs: XP_COOLDOWN_MS, now }),
+        counting,
+    ]);
     if (award === null) return { awarded: false, reason: 'cooldown', counted };
-    markCooldown(message.guild.id, message.author.id, now);
 
     const previousLevel = Levels.levelForXp(award.beforeXp);
     const currentLevel = Levels.levelForXp(award.afterXp);

@@ -3,11 +3,11 @@
 // so turning the watcher on (or pointing it at another blog) never floods the
 // channel with old posts. Conditional requests (ETag / Last-Modified) make an
 // unchanged feed cost one small request.
-const { PermissionFlagsBits } = require('discord.js');
 const { fetchFeed, parseFeed } = require('./feed');
 const { postMessage } = require('./post');
 const { blogChannel, blogEnabled, blogFeed, blogMessage, blogRole } = require('./settings');
 const { redact } = require('../utils/redact');
+const { canPost, createGuildLoop, createNotes, resolveChannel } = require('../utils/guildLoop');
 const { snowflake } = require('../utils/safeId');
 
 const CHECK_INTERVAL_MS = 15 * 60000;
@@ -37,33 +37,6 @@ async function readGuildConfig(guildId) {
     return require('../utils/getGuildConfig').getGuildConfig(guildId, { readOnly: true });
 }
 
-function canPost(channel, client) {
-    if (!channel || typeof channel.send !== 'function' || typeof channel.permissionsFor !== 'function') return false;
-    const me = client && client.user;
-    if (!me) return false;
-    let perms = null;
-    try {
-        perms = channel.permissionsFor(me);
-    } catch (error) {
-        return false;
-    }
-    return Boolean(perms && typeof perms.has === 'function'
-        && perms.has(PermissionFlagsBits.ViewChannel)
-        && perms.has(PermissionFlagsBits.SendMessages)
-        && perms.has(PermissionFlagsBits.EmbedLinks));
-}
-
-async function resolveChannel(client, channelId) {
-    const cached = client?.channels?.cache?.get?.(channelId);
-    if (cached) return cached;
-    if (typeof client?.channels?.fetch !== 'function') return null;
-    try {
-        return await client.channels.fetch(channelId);
-    } catch (error) {
-        return null;
-    }
-}
-
 function createWatcher({
     fetch = fetchFeed,
     store = mongoStore,
@@ -76,33 +49,12 @@ function createWatcher({
     firstCheckMs = FIRST_CHECK_MS,
     log = (...args) => console.error(...args),
 } = {}) {
-    let client = null;
-    let started = false;
-    let timer = null;
-    let lifecycle = 0;
-    const chains = new Map();
-    const noted = new Set();
-
+    const loop = createGuildLoop({ label: 'Blog Watcher', check, loadEnabled, setTimer, clearTimer, intervalMs, firstCheckMs, log });
+    const notes = createNotes(log);
     // One problem is logged once per server until a check succeeds again.
-    function noteSkip(guildId, reason, detail = '') {
-        const key = `${guildId}:${reason}`;
-        if (noted.has(key)) return;
-        noted.add(key);
-        log(`Blog Watcher skipped server ${guildId} (${reason})${detail ? `: ${detail}` : ''}`);
-    }
-    function noteOk(guildId) {
-        for (const key of [...noted]) if (key.startsWith(`${guildId}:`)) noted.delete(key);
-    }
-
-    // Checks of one server never overlap, so two checks cannot post the same entry.
-    function serial(guildId, task) {
-        const previous = chains.get(guildId) || Promise.resolve();
-        const next = previous.catch(() => {}).then(task);
-        const tail = next.catch(() => {});
-        chains.set(guildId, tail);
-        tail.finally(() => { if (chains.get(guildId) === tail) chains.delete(guildId); }).catch(() => {});
-        return next;
-    }
+    const noteSkip = (guildId, reason, detail = '') => notes.note(`${guildId}:${reason}`,
+        `Blog Watcher skipped server ${guildId} (${reason})${detail ? `: ${detail}` : ''}`);
+    const noteOk = (guildId) => notes.clear(`${guildId}:`);
 
     async function check(guildId) {
         const config = await readConfig(guildId);
@@ -160,8 +112,8 @@ function createWatcher({
         const posted = [];
         let failed = false;
         if (toPost.length) {
-            const channel = await resolveChannel(client, channelId);
-            if (!channel || !canPost(channel, client)) {
+            const channel = await resolveChannel(loop.client, channelId);
+            if (!channel || !canPost(channel, loop.client)) {
                 noteSkip(guildId, 'channel', 'Mika needs View Channel, Send Messages, and Embed Links in the post channel.');
                 failed = true;
             } else {
@@ -194,61 +146,6 @@ function createWatcher({
         return { posted: posted.length, waiting: waiting.size };
     }
 
-    async function runAll(cycle) {
-        let ids;
-        try {
-            ids = await loadEnabled();
-        } catch (error) {
-            log('Blog Watcher could not load servers.', redact(error));
-            return;
-        }
-        for (const guildId of ids) {
-            if (!started || cycle !== lifecycle) return;
-            const guilds = client?.guilds?.cache;
-            if (guilds && typeof guilds.has === 'function' && !guilds.has(guildId)) continue;
-            await serial(guildId, () => check(guildId)).catch((error) => log('Blog Watcher check failed.', redact(error)));
-        }
-    }
-
-    function schedule(cycle, delay) {
-        timer = setTimer(async () => {
-            timer = null;
-            if (!started || cycle !== lifecycle) return;
-            await runAll(cycle);
-            // Timed from the end of a pass, so a slow blog never stacks checks.
-            if (started && cycle === lifecycle) schedule(cycle, intervalMs);
-        }, delay);
-        timer?.unref?.();
-    }
-
-    function start(nextClient) {
-        if (started) return;
-        // One process does the checking. Other shards would post every entry again.
-        const shardIds = nextClient?.shard?.ids;
-        if (Array.isArray(shardIds) && shardIds.length && shardIds[0] !== 0) return;
-        client = nextClient;
-        started = true;
-        lifecycle += 1;
-        schedule(lifecycle, firstCheckMs);
-    }
-
-    function stopAll() {
-        started = false;
-        lifecycle += 1;
-        if (timer) clearTimer(timer);
-        timer = null;
-    }
-
-    // After a /config change: record the feed (or post anything new) right away.
-    function syncGuild(guildId) {
-        const id = snowflake(guildId);
-        if (!started || !id) return Promise.resolve(null);
-        return serial(id, () => check(id)).catch((error) => {
-            log('Blog Watcher check failed.', redact(error));
-            return null;
-        });
-    }
-
     // The newest post as it would be sent, without pinging anyone.
     async function preview(config) {
         let feed;
@@ -266,13 +163,13 @@ function createWatcher({
     }
 
     return {
-        start,
-        stopAll,
-        check: (guildId) => serial(guildId, () => check(guildId)),
-        syncGuild,
+        start: loop.start,
+        stopAll: loop.stopAll,
+        check: loop.check,
+        syncGuild: loop.syncGuild,
         preview,
-        runAll: () => runAll(lifecycle),
-        get started() { return started; },
+        runAll: loop.runAll,
+        get started() { return loop.started; },
     };
 }
 
