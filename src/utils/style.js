@@ -23,6 +23,7 @@ const LABELS = Object.freeze({
     guess: '🎯 Guess',
     levels: '🏆 Levels',
     leaderboard: '🏆 Leaderboard',
+    activity: '📊 Activity',
     about: '🌸 About',
     avatar: '🖼️ Avatar',
     server: '📋 Server info',

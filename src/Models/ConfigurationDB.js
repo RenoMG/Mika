@@ -58,6 +58,10 @@ const configurationSchema = new Schema({
     ReleaseMessage: { type: entry('Message'), default: textList('Message', '') },
     ReleaseRole: { type: entry('Role'), default: textList('Role', '') },
     ReleaseSources: { type: entry('Source'), default: () => DEFAULT_RELEASE_SOURCE_IDS.map((id) => ({ Source: id })) },
+    // Weekly Top Chatters. A blank message means the built-in one (src/activity/settings.js).
+    TopStatus: { type: entry('Status'), default: commandStatus('false') },
+    TopChannel: { type: entry('Channel'), default: textList('Channel', '') },
+    TopMessage: { type: entry('Message'), default: textList('Message', '') },
 });
 
 configurationSchema.set('optimisticConcurrency', true);

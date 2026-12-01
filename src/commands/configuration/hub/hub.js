@@ -31,6 +31,7 @@ const { BLOCKS, RULES_MAX, channelRules, cleanBlocks, toStoredRules } = require(
 const { BLOG_KEYS } = require('../../../blog/settings');
 const { NEWS_KEYS } = require('../../../news/settings');
 const { RELEASE_KEYS } = require('../../../releases/settings');
+const { TOP_KEYS } = require('../../../activity/settings');
 const { isDefaultRequest } = require('../../../utils/formatMessage');
 const {
     LEVEL_MAX,
@@ -502,6 +503,7 @@ async function saveConfig(guildId, change) {
     if (result.key && BLOG_KEYS.has(result.key)) require('../../../blog/watcher').syncBlogGuild(String(guildId));
     if (result.key && NEWS_KEYS.has(result.key)) require('../../../news/watcher').syncNewsGuild(String(guildId));
     if (result.key && RELEASE_KEYS.has(result.key)) require('../../../releases/watcher').syncReleaseGuild(String(guildId));
+    if (result.key && TOP_KEYS.has(result.key)) require('../../../activity/weekly').syncWeeklyTopGuild(String(guildId));
     return { ...result, data };
 }
 
@@ -692,6 +694,7 @@ const PREVIEWS = {
     blog: (data) => require('../../../blog/watcher').previewBlogPost(data),
     news: (data) => require('../../../news/watcher').previewNews(data),
     releases: (data) => require('../../../releases/watcher').previewReleases(data),
+    weeklytop: (data, interaction) => require('../../../activity/weekly').previewWeeklyTop(data, interaction.guild),
 };
 
 async function sendPreview(interaction, data, sectionId) {
@@ -700,7 +703,7 @@ async function sendPreview(interaction, data, sectionId) {
         await privateNote(interaction, STALE);
         return;
     }
-    const result = await preview(data);
+    const result = await preview(data, interaction);
     if (result.error) {
         await privateNote(interaction, result.error);
         return;

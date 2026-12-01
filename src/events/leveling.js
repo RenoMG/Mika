@@ -7,6 +7,7 @@ const { firstValue, isOn } = require('../utils/configStatus');
 const { xpBlockedIn } = require('../utils/channelRules');
 const { allowedMentions } = require('../utils/mentions');
 const { grantLevelRoles, levelRoles, nextReward, roleOf } = require('../utils/levelRoles');
+const { countMessage } = require('../activity/store');
 
 const XP_COOLDOWN_MS = 60 * 1000;
 const COOLDOWN_SWEEP_MS = 60 * 1000;
@@ -136,26 +137,31 @@ async function awardMessageXp(message, options = {}) {
     if (message.author.bot) return { awarded: false, reason: 'bot' };
 
     const now = options.now ?? Date.now();
-    if (onCooldown(message.guild.id, message.author.id, now)) return { awarded: false, reason: 'cooldown' };
-    // Reserve before the first await, including the config read.
-    markCooldown(message.guild.id, message.author.id, now);
-    let config;
-    try { config = await getGuildConfig(message.guild.id, { readOnly: true }); }
-    catch (error) { cooldowns.delete(cooldownKey(message.guild.id, message.author.id)); throw error; }
-    if (!isOn(config, 'LevelingCommandStatus')) {
-        cooldowns.delete(cooldownKey(message.guild.id, message.author.id));
-        return { awarded: false, reason: 'disabled' };
-    }
-    // A channel whose rules block Chat XP earns none; its other rules don't matter here.
+    const config = await getGuildConfig(message.guild.id, { readOnly: true });
+    if (!isOn(config, 'LevelingCommandStatus')) return { awarded: false, reason: 'disabled' };
+    // A channel whose rules block Chat XP earns none and counts no messages; its other rules don't matter here.
     if (xpBlockedIn(config, message.channelId || (message.channel && message.channel.id))) {
-        cooldowns.delete(cooldownKey(message.guild.id, message.author.id));
         return { awarded: false, reason: 'channel' };
     }
+
+    // Every message in a channel that earns XP counts, cooldown or not. A failed
+    // count is logged and never blocks the XP.
+    let counted = false;
+    try {
+        await countMessage(message.author.id, message.guild.id, { now });
+        counted = true;
+    } catch (error) {
+        console.error('Message count failed.', error);
+    }
+
+    if (onCooldown(message.guild.id, message.author.id, now)) return { awarded: false, reason: 'cooldown', counted };
+    // Reserved before the next await, so two messages at once cannot both earn XP.
+    markCooldown(message.guild.id, message.author.id, now);
 
     const xp = options.xp ?? rollXp();
     // One write awards the xp and reports the totals, so a jump of more than one level can say 3 → 5.
     const award = await Levels.awardXp(message.author.id, message.guild.id, xp, { cooldownMs: XP_COOLDOWN_MS, now });
-    if (award === null) return { awarded: false, reason: 'cooldown' };
+    if (award === null) return { awarded: false, reason: 'cooldown', counted };
     markCooldown(message.guild.id, message.author.id, now);
 
     const previousLevel = Levels.levelForXp(award.beforeXp);
@@ -188,7 +194,7 @@ async function awardMessageXp(message, options = {}) {
         }
     }
 
-    return { awarded: true, xp, leveledUp, level, previousLevel, announced, granted: granted.map((reward) => reward.roleId) };
+    return { awarded: true, counted, xp, leveledUp, level, previousLevel, announced, granted: granted.map((reward) => reward.roleId) };
 }
 
 module.exports = {
