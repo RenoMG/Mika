@@ -6,7 +6,7 @@
 2. Run `npm ci`, then `npm run db:check`. This is read-only and lists duplicate natural keys. Reconcile reported duplicates deliberately, preserving the intended configuration, warnings, XP, and profile links. Mika does not guess which duplicate to discard.
 3. Run `npm run db:migrate`. It refuses to write while duplicates remain. It gives warnings stable IDs and creates indexes. Run it again safely after an interruption. Keep the bot stopped until it completes.
 4. Run `npm run deploy:commands`. This replaces the application's global command set. Normal startup no longer registers commands.
-5. Check role settings and restart with `npm start`. Auto-role and mute-role now reject privileged/managed roles and enforce role hierarchy. Main database connection and required unique indexes are checked before Discord login.
+5. Check role settings and restart with `npm start`. Auto-role and mute-role now reject privileged/managed roles and enforce role hierarchy. Main database connection and required unique indexes are checked before Discord login; missing ordinary and TTL indexes are built in the background and logged.
 
 Migration preserves the existing configuration field names and array storage format, now with typed entries and one source of defaults. This avoids forcing a destructive configuration conversion. New configuration and profile-link edits use optimistic concurrency: conflicting stale edits ask the user to reopen and retry.
 
