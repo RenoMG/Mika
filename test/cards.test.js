@@ -91,3 +91,17 @@ test('a missing avatar rejects so the caller can fall back', async () => {
         }), /Avatar URL is missing/);
     }
 });
+
+test('a rank card shows messages sent next to the next role', async () => {
+    const png = await cards.renderRankCard({
+        displayName: 'Reno',
+        level: 12,
+        rank: 1,
+        current: 400,
+        needed: 2500,
+        messages: 12345,
+        next: { level: 15, name: 'Regular', color: '#3498db' },
+        avatarImage: solidAvatar('#00ff00'),
+    });
+    assertPng(png);
+});

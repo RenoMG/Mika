@@ -30,8 +30,8 @@ const CATEGORY_ORDER = [
     },
     {
         id: 'leveling', label: 'Leveling', emoji: '🏆',
-        blurb: 'Your rank card and the server XP leaderboard.',
-        order: ['level', 'leaderboard'],
+        blurb: 'Your rank card, the server XP leaderboard, and this week\'s top chatters.',
+        order: ['level', 'leaderboard', 'top'],
     },
     {
         id: 'information', label: 'Info & utility', emoji: '📋',

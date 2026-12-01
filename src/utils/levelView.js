@@ -56,12 +56,13 @@ function count(value) {
     return Number.isFinite(number) && number >= 0 ? number : 0;
 }
 
-function rankEmbed({ displayName, level, rank, current, needed }) {
+function rankEmbed({ displayName, level, rank, current, needed, messages }) {
     return styledEmbed({ title: displayName || 'Unknown user', label: 'levels' })
         .addFields(
             { name: 'Level', value: `**${formatNumber(count(level))}**`, inline: true },
             { name: 'Rank', value: count(rank) > 0 ? `**#${formatNumber(count(rank))}**` : 'Unranked', inline: true },
             { name: 'Next level', value: `${formatNumber(count(current))} / ${formatNumber(count(needed))} XP`, inline: true },
+            { name: 'Messages', value: formatNumber(count(messages)), inline: true },
         );
 }
 
@@ -88,6 +89,7 @@ async function replyRank(interaction, discordUser, user, displayName) {
         current: user.cleanXp,
         needed: user.cleanNextLevelXp,
         totalXp: user.xp,
+        messages: user.messages,
         avatarURL: avatarUrlOf(discordUser),
     };
     if (!card.avatarURL) return respond(interaction, { embeds: [rankEmbed(card)] });

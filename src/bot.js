@@ -68,6 +68,7 @@ async function shutdown() {
   require('./blog/watcher').stopBlogWatcher();
   require('./news/watcher').stopNewsWatcher();
   require('./releases/watcher').stopReleaseWatcher();
+  require('./activity/weekly').stopWeeklyTop();
   client.destroy();
   await require('./db/cacheConnection').closeCacheConnection();
   await require('mongoose').disconnect();

@@ -10,6 +10,8 @@ const LevelSchema = new mongoose.Schema({
   guildID: { type: String },
   xp: { type: Number, default: 0 },
   level: { type: Number, default: 0 },
+  // Every message sent in a channel that earns XP, cooldown or not (src/activity/store.js).
+  messages: { type: Number, default: 0 },
   lastUpdated: { type: Date, default: Date.now },
 });
 
@@ -85,6 +87,7 @@ class DiscordXp {
 
     user.xp = numericXp(user.xp);
     user.level = levelForXp(user.xp);
+    user.messages = numericXp(user.messages);
 
     if (fetchPosition === true) {
       user.position = await this.rankPosition(userKey, guildKey, user.xp);

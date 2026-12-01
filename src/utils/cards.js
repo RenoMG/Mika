@@ -280,7 +280,24 @@ function paintRank(ctx, stack, spec) {
 
     drawProgress(ctx, { left: TEXT_LEFT, right: TEXT_RIGHT, y: 186, height: 16, current, needed });
 
-    // Under the bar: the next level role, or the total XP.
+    // Under the bar, on the right: messages sent. Shown only when known.
+    let lineRight = TEXT_RIGHT;
+    if (spec.messages != null) {
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'alphabetic';
+        ctx.font = font(stack, 20, 500);
+        ctx.fillStyle = THEME.muted;
+        const label = whole(spec.messages) === 1 ? ' message' : ' messages';
+        ctx.fillText(label, TEXT_RIGHT, 242);
+        const labelWidth = ctx.measureText(label).width;
+        ctx.font = font(stack, 20, 600);
+        ctx.fillStyle = THEME.text;
+        const value = number(spec.messages);
+        ctx.fillText(value, TEXT_RIGHT - labelWidth, 242);
+        lineRight = TEXT_RIGHT - labelWidth - ctx.measureText(value).width - 32;
+    }
+
+    // Under the bar, on the left: the next level role, or the total XP.
     const next = spec.next && spec.next.name ? spec.next : null;
     if (next) {
         drawRoleLine(ctx, stack, {
@@ -288,13 +305,13 @@ function paintRank(ctx, stack, spec) {
             color: next.color,
             left: TEXT_LEFT,
             y: 242,
-            maxWidth: TEXT_RIGHT - TEXT_LEFT,
+            maxWidth: lineRight - TEXT_LEFT,
         });
     } else if (spec.totalXp != null) {
         ctx.textAlign = 'left';
         ctx.font = font(stack, 20, 500);
         ctx.fillStyle = THEME.muted;
-        ctx.fillText(`${number(spec.totalXp)} XP total`, TEXT_LEFT, 242);
+        ctx.fillText(fitText(ctx, `${number(spec.totalXp)} XP total`, lineRight - TEXT_LEFT), TEXT_LEFT, 242);
     }
 }
 

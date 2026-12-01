@@ -46,7 +46,7 @@ test('related commands sit together instead of A-Z', () => {
         assert.equal(moderation.indexOf(second), moderation.indexOf(first) + 1, `${first} then ${second}`);
     }
     assert.ok(moderation.indexOf('infractions') < moderation.indexOf('clearinfractions'));
-    assert.deepEqual(names('leveling'), ['level', 'leaderboard']);
+    assert.deepEqual(names('leveling'), ['level', 'leaderboard', 'top']);
     // Every category's order list names real commands only.
     for (const category of helpMenu.CATEGORY_ORDER) {
         for (const name of category.order || []) assert.ok(names(category.id).includes(name), `${category.id}: ${name}`);

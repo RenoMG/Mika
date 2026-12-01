@@ -17,7 +17,8 @@ Created by [Reno](https://renos.world) for Reno's World ([all of Reno's links](h
 | **Blog Watcher** — new posts from renos.world (or any blog with an RSS or Atom feed) posted to a channel, with your own message above a review-aware embed | `/config section:Blog Watcher` |
 | **Anime News** — news from Crunchyroll, Anime News Network, MyAnimeList, Anime Corner, and Anime Trending posted to a channel, with an optional ping role. Only news is posted, never reviews or features | `/config section:Anime News` |
 | **Anime Releases** — new anime as it airs: series premieres, new episodes of popular shows, season finales, or everything, from AniList's airing schedule, with streaming links and an optional ping role | `/config section:Anime Releases` |
-| **Server tools** — welcome/farewell messages, auto-roles, activity logs, XP, rank cards, and leaderboards | `/config`, `/level`, `/leaderboard` |
+| **Server tools** — welcome/farewell messages, auto-roles, activity logs, XP, rank cards with messages sent, and leaderboards | `/config`, `/level`, `/leaderboard` |
+| **Top chatters** — this week's 10 most active members (Monday to Sunday), plus an optional Monday post that congratulates and pings the top 3 | `/top`, `/config section:Weekly Top Chatters` |
 | **About** — what Mika is, and Reno's links | `/about` |
 
 Use `/help` for the full command list and examples. Slash commands run in servers.
@@ -51,6 +52,7 @@ For a server, run `/config`. It opens one private menu: the home screen sums up 
 | 📰 Blog Watcher | On/off, the post channel, an optional ping role, the message above each post, the blog feed (default renos.world), and a private preview of the latest post |
 | 🗞️ Anime News | On/off, the news channel, an optional ping role, which news sites to follow, the message above each story, and a private preview of the latest news |
 | 📺 Anime Releases | On/off, the release channel, an optional ping role, which kinds of release to post, the message above each post, and a private preview of the latest release |
+| 📊 Weekly Top Chatters | On/off, the post channel, the message above the top 10 embed (the top 3 are pinged right under it), and a private preview |
 
 `/config` is only visible to, and only usable by, members with **Manage Server**.
 

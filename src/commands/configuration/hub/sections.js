@@ -20,6 +20,7 @@ const { DEFAULT_NEWS_MESSAGE, newsSources } = require('../../../news/settings');
 const { SOURCES } = require('../../../news/sources');
 const { DEFAULT_RELEASE_MESSAGE, releaseSources } = require('../../../releases/settings');
 const { SOURCES: RELEASE_SOURCES } = require('../../../releases/sources');
+const { DEFAULT_TOP_MESSAGE } = require('../../../activity/settings');
 const { LEVEL_ROLES_MAX, levelRoles } = require('../../../utils/levelRoles');
 const { BLOCKS, blockOf, channelRules } = require('../../../utils/channelRules');
 
@@ -33,6 +34,8 @@ const NEWS_HINT = '{title} {link} {source} {author} {category}';
 const NEWS_TOKENS = '`{title}` headline · `{link}` story link · `{source}` news site · `{author}` writer · `{category}` first topic';
 const RELEASE_HINT = '{title} {episode} {type} {link} {source}';
 const RELEASE_TOKENS = '`{title}` show · `{episode}` "Episode 5" · `{type}` premiere, finale… · `{link}` AniList link · `{source}` release type';
+const TOP_HINT = '{server} {week}';
+const TOP_TOKENS = '`{server}` server name · `{week}` the week, e.g. "Nov 23 – Nov 29"';
 const NEWS_CATALOG = { list: SOURCES, picked: newsSources, placeholder: 'News sites: pick every site to follow', none: 'No sites picked' };
 const RELEASE_CATALOG = { list: RELEASE_SOURCES, picked: releaseSources, placeholder: 'Releases: pick every kind to post', none: 'Nothing picked' };
 const INTERVAL_PRESETS = [10, 15, 30, 60, 120, 360, 720, 1440];
@@ -253,7 +256,29 @@ const SECTIONS = [
             return `🟢 ${count} ${count === 1 ? 'kind' : 'kinds'} in ${shown('channel')}`;
         },
     },
+    {
+        id: 'weeklytop',
+        label: 'Weekly Top Chatters',
+        emoji: '📊',
+        blurb: 'Every Monday, posts last week\'s 10 most active chatters (Monday to Sunday) with your message, and pings the top 3. Anyone can see this week so far with /top.',
+        controls: [
+            { id: 'status', kind: 'toggle', key: 'TopStatus', label: 'Weekly Top Chatters' },
+            { id: 'preview', kind: 'preview', label: 'Preview post' },
+            { id: 'channel', kind: 'channel', key: 'TopChannel', label: 'Post channel', posts: true },
+            { id: 'message', kind: 'text', key: 'TopMessage', label: 'Post message', short: 'message', fallback: DEFAULT_TOP_MESSAGE, hint: TOP_HINT, blankIsDefault: true },
+        ],
+        note: { name: 'Placeholders', value: `${TOP_TOKENS}\n-# The top 3 are pinged on the line after your message, and the top 10 sit in the embed under it. Only messages in channels that earn XP count, so Leveling must be on. The preview pings nobody.` },
+        fields: (data, shown) => [
+            { name: 'Weekly Top Chatters', value: shown('status'), inline: true },
+            { name: 'Post channel', value: shown('channel'), inline: true },
+            { name: 'Post message', value: shown('message'), inline: false },
+        ],
+        summary: (data, shown) => (toggleOn(data, controlOf('weeklytop', 'status'))
+            ? `🟢 Mondays in ${shown('channel')}`
+            : '🔴 Off'),
+    },
 ];
+
 
 // The slash commands each switch turns off, read from the commands themselves
 // (their configKey), so the list cannot drift when commands are added.
