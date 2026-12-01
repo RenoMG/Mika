@@ -68,16 +68,31 @@ async function migrate() {
     }
     for (const Model of models()) await Model.createIndexes();
 }
+function hasIndex(indexes, keys, unique) {
+    const wanted = JSON.stringify(keys);
+    return indexes.some((index) => JSON.stringify(index.key) === wanted && (!unique || index.unique));
+}
+// Startup check. A missing unique index stops the bot (duplicates would need
+// db:migrate to reconcile). Returns the ordinary and TTL indexes that are
+// missing: those are only a speed or cleanup problem, see buildIndexes.
 async function verifyIndexes() {
-    for (const Model of models()) {
+    const checks = await Promise.all(models().map(async (Model) => {
         let indexes;
         try { indexes = await Model.collection.indexes(); } catch { indexes = []; }
+        const missing = [];
         for (const [keys, options] of Model.schema.indexes()) {
-            if (!options.unique) continue;
-            if (!indexes.some((index) => index.unique && JSON.stringify(index.key) === JSON.stringify(keys))) {
+            if (hasIndex(indexes, keys, options.unique)) continue;
+            if (options.unique) {
                 throw new Error(`Missing safety index on ${Model.collection.name}. Stop the bot and run npm run db:migrate before starting this version.`);
             }
+            missing.push({ Model, keys, options });
         }
-    }
+        return missing;
+    }));
+    return checks.flat();
 }
-module.exports = { inspect, migrate, verifyIndexes, sameWarning };
+async function buildIndexes(missing) {
+    for (const { Model, keys, options } of missing) await Model.collection.createIndex(keys, options);
+    return [...new Set(missing.map(({ Model }) => Model.collection.name))];
+}
+module.exports = { inspect, migrate, verifyIndexes, buildIndexes, sameWarning };

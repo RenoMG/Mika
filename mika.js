@@ -1,10 +1,8 @@
 const { ShardingManager } = require('discord.js');
-const { config } = require('dotenv');
-const path = require('path');
-const { applyBrandEnv, missingRequiredEnv } = require('./src/brand');
+const { loadEnv } = require('./src/env');
+const { missingRequiredEnv } = require('./src/brand');
 
-config({ path: path.join(__dirname, '.env') });
-applyBrandEnv();
+loadEnv();
 
 const missingEnv = missingRequiredEnv();
 if (missingEnv.length) {

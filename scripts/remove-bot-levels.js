@@ -1,10 +1,10 @@
-const path = require('path');
 const { Client, GatewayIntentBits } = require('discord.js');
 const mongoose = require('mongoose');
-const { config } = require('dotenv');
+const { mainConnectOptions } = require('../src/db/options');
+const { redact } = require('../src/utils/redact');
 const { removeBotLevelDocs } = require('../src/utils/removeBotLevels');
 
-config({ path: path.join(__dirname, '..', '.env') });
+require('../src/env').loadEnv();
 
 // Dry-run unless --apply is passed. Nothing is deleted on a normal run.
 const apply = process.argv.includes('--apply');
@@ -30,19 +30,19 @@ async function main() {
         process.exit(1);
     }
 
-    await mongoose.connect(process.env.MIKADATABASE, { dbName: process.env.MIKADATABASENAME || 'mika' });
+    await mongoose.connect(process.env.MIKADATABASE, mainConnectOptions({ appName: 'mika-remove-bot-levels' }));
     const client = new Client({ intents: [GatewayIntentBits.Guilds] });
     try {
         await client.login(process.env.TOKEN);
         const result = await removeBotLevelDocs(client, { dryRun: !apply });
         report(result);
     } finally {
-        client.destroy();
+        await client.destroy();
         await mongoose.disconnect();
     }
 }
 
 main().catch((error) => {
-    console.error('Bot level cleanup failed.', error);
+    console.error('Bot level cleanup failed.', redact(error));
     process.exit(1);
 });

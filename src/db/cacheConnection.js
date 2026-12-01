@@ -45,6 +45,9 @@ function startCacheConnection() {
             dbName: CACHE_DB_NAME,
             // Fail the call instead of queueing it while the cluster is down or waking up.
             bufferCommands: false,
+            // ensureCacheIndexes builds them once connected; no second build per model.
+            autoIndex: false,
+            appName: 'mika-cache',
             serverSelectionTimeoutMS: SERVER_SELECTION_MS,
             connectTimeoutMS: SERVER_SELECTION_MS,
             maxPoolSize: 5,

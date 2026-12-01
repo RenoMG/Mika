@@ -1,9 +1,9 @@
-const path = require('path');
 const mongoose = require('mongoose');
-const { config } = require('dotenv');
+const { mainConnectOptions } = require('../src/db/options');
+const { redact } = require('../src/utils/redact');
 const { dropLegacyProfiles } = require('../src/db/legacyProfiles');
 
-config({ path: path.join(__dirname, '..', '.env') });
+require('../src/env').loadEnv();
 
 // Dry-run unless --apply is passed. Nothing is dropped on a normal run.
 const apply = process.argv.includes('--apply');
@@ -13,7 +13,7 @@ async function main() {
         console.error('MIKADATABASE must be set. See README.md.');
         process.exit(1);
     }
-    await mongoose.connect(process.env.MIKADATABASE, { dbName: process.env.MIKADATABASENAME || 'mika' });
+    await mongoose.connect(process.env.MIKADATABASE, mainConnectOptions({ appName: 'mika-drop-legacy-profiles' }));
     try {
         const result = await dropLegacyProfiles(mongoose.connection.db, { apply });
         if (!result.collections.length) {
@@ -30,6 +30,6 @@ async function main() {
 }
 
 main().catch((error) => {
-    console.error('Cleanup failed.', error && error.message);
+    console.error('Cleanup failed.', redact(error && error.message));
     process.exit(1);
 });

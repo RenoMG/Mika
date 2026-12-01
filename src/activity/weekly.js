@@ -4,12 +4,12 @@
 // 5 minutes. The first check after it is turned on only records the current
 // week, so switching it on never posts an old week, and a week is never posted
 // twice.
-const { PermissionFlagsBits } = require('discord.js');
 const { topChannel, topEnabled, topMessage } = require('./settings');
 const { weeklyPost } = require('./post');
 const store = require('./store');
 const { DAY_MS, previousWeek, weekKey, weekStart } = require('./week');
 const { redact } = require('../utils/redact');
+const { canPost, createGuildLoop, createNotes, resolveChannel } = require('../utils/guildLoop');
 const { snowflake } = require('../utils/safeId');
 
 const CHECK_INTERVAL_MS = 5 * 60000;
@@ -44,33 +44,6 @@ function knownBots(client) {
     }
 }
 
-function canPost(channel, client) {
-    if (!channel || typeof channel.send !== 'function' || typeof channel.permissionsFor !== 'function') return false;
-    const me = client && client.user;
-    if (!me) return false;
-    let perms = null;
-    try {
-        perms = channel.permissionsFor(me);
-    } catch (error) {
-        return false;
-    }
-    return Boolean(perms && typeof perms.has === 'function'
-        && perms.has(PermissionFlagsBits.ViewChannel)
-        && perms.has(PermissionFlagsBits.SendMessages)
-        && perms.has(PermissionFlagsBits.EmbedLinks));
-}
-
-async function resolveChannel(client, channelId) {
-    const cached = client?.channels?.cache?.get?.(channelId);
-    if (cached) return cached;
-    if (typeof client?.channels?.fetch !== 'function') return null;
-    try {
-        return await client.channels.fetch(channelId);
-    } catch (error) {
-        return null;
-    }
-}
-
 // The top 10 and totals of one week.
 async function board(guildId, week, exclude) {
     const [entries, totals] = await Promise.all([
@@ -92,31 +65,12 @@ function createWeekly({
     firstCheckMs = FIRST_CHECK_MS,
     log = (...args) => console.error(...args),
 } = {}) {
-    let client = null;
-    let started = false;
-    let timer = null;
-    let lifecycle = 0;
-    const chains = new Map();
-    const noted = new Set();
-
-    function noteSkip(guildId, reason, detail = '') {
-        const key = `${guildId}:${reason}`;
-        if (noted.has(key)) return;
-        noted.add(key);
-        log(`Weekly Top Chatters skipped server ${guildId} (${reason})${detail ? `: ${detail}` : ''}`);
-    }
-    function noteOk(guildId) {
-        for (const key of [...noted]) if (key.startsWith(`${guildId}:`)) noted.delete(key);
-    }
-
-    function serial(guildId, task) {
-        const previous = chains.get(guildId) || Promise.resolve();
-        const next = previous.catch(() => {}).then(task);
-        const tail = next.catch(() => {});
-        chains.set(guildId, tail);
-        tail.finally(() => { if (chains.get(guildId) === tail) chains.delete(guildId); }).catch(() => {});
-        return next;
-    }
+    const loop = createGuildLoop({ label: 'Weekly Top Chatters', check, loadEnabled, setTimer, clearTimer, intervalMs, firstCheckMs, log });
+    const notes = createNotes(log);
+    // One problem is logged once per server until a check succeeds again.
+    const noteSkip = (guildId, reason, detail = '') => notes.note(`${guildId}:${reason}`,
+        `Weekly Top Chatters skipped server ${guildId} (${reason})${detail ? `: ${detail}` : ''}`);
+    const noteOk = (guildId) => notes.clear(`${guildId}:`);
 
     async function check(guildId) {
         const config = await readConfig(guildId);
@@ -141,15 +95,15 @@ function createWeekly({
             return { late: finished };
         }
 
-        const guild = client?.guilds?.cache?.get?.(guildId) || null;
-        const { entries, totals } = await loadBoard(guildId, finished, knownBots(client));
+        const guild = loop.client?.guilds?.cache?.get?.(guildId) || null;
+        const { entries, totals } = await loadBoard(guildId, finished, knownBots(loop.client));
         if (!entries.length) {
             await state.save(guildId, { LastWeek: finished, CheckedAt: checkedAt });
             return { quiet: finished };
         }
 
-        const channel = await resolveChannel(client, channelId);
-        if (!channel || !canPost(channel, client)) {
+        const channel = await resolveChannel(loop.client, channelId);
+        if (!channel || !canPost(channel, loop.client)) {
             noteSkip(guildId, 'channel', 'Mika needs View Channel, Send Messages, and Embed Links in the post channel.');
             return { skipped: 'permissions' };
         }
@@ -164,66 +118,12 @@ function createWeekly({
         return { posted: finished, count: entries.length };
     }
 
-    async function runAll(cycle) {
-        let ids;
-        try {
-            ids = await loadEnabled();
-        } catch (error) {
-            log('Weekly Top Chatters could not load servers.', redact(error));
-            return;
-        }
-        for (const guildId of ids) {
-            if (!started || cycle !== lifecycle) return;
-            const guilds = client?.guilds?.cache;
-            if (guilds && typeof guilds.has === 'function' && !guilds.has(guildId)) continue;
-            await serial(guildId, () => check(guildId)).catch((error) => log('Weekly Top Chatters check failed.', redact(error)));
-        }
-    }
-
-    function schedule(cycle, delay) {
-        timer = setTimer(async () => {
-            timer = null;
-            if (!started || cycle !== lifecycle) return;
-            await runAll(cycle);
-            if (started && cycle === lifecycle) schedule(cycle, intervalMs);
-        }, delay);
-        timer?.unref?.();
-    }
-
-    function start(nextClient) {
-        if (started) return;
-        // One process posts. Other shards would post the same week again.
-        const shardIds = nextClient?.shard?.ids;
-        if (Array.isArray(shardIds) && shardIds.length && shardIds[0] !== 0) return;
-        client = nextClient;
-        started = true;
-        lifecycle += 1;
-        schedule(lifecycle, firstCheckMs);
-    }
-
-    function stopAll() {
-        started = false;
-        lifecycle += 1;
-        if (timer) clearTimer(timer);
-        timer = null;
-    }
-
-    // After a /config change, so turning it on records the current week right away.
-    function syncGuild(guildId) {
-        const id = snowflake(guildId);
-        if (!started || !id) return Promise.resolve(null);
-        return serial(id, () => check(id)).catch((error) => {
-            log('Weekly Top Chatters check failed.', redact(error));
-            return null;
-        });
-    }
-
     // The post as it would be sent, without pinging anyone: last week's board,
     // or this week's so far when last week was quiet.
     async function preview(config, guild) {
         const guildId = snowflake(guild && guild.id);
         if (!guildId) return { error: 'Previews only work in a server.' };
-        const exclude = knownBots(client || guild.client);
+        const exclude = knownBots(loop.client || guild.client);
         const current = weekKey(now());
         let week = previousWeek(current);
         let result = await loadBoard(guildId, week, exclude);
@@ -242,13 +142,13 @@ function createWeekly({
     }
 
     return {
-        start,
-        stopAll,
-        check: (guildId) => serial(guildId, () => check(guildId)),
-        syncGuild,
+        start: loop.start,
+        stopAll: loop.stopAll,
+        check: loop.check,
+        syncGuild: loop.syncGuild,
         preview,
-        runAll: () => runAll(lifecycle),
-        get started() { return started; },
+        runAll: loop.runAll,
+        get started() { return loop.started; },
     };
 }
 

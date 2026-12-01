@@ -176,6 +176,15 @@ test('migration refuses duplicates before writing and verifies required indexes'
     await Config.deleteMany({ GuildID: 'duplicate' }); await migrations.migrate(); await migrations.verifyIndexes();
 });
 
+test('startup rebuilds a missing ordinary index instead of refusing to start', async () => {
+    await migrations.migrate();
+    await Mute.collection.dropIndex('expiresAt_1');
+    const missing = await migrations.verifyIndexes();
+    assert.deepEqual(missing.map(({ Model, keys }) => [Model.collection.name, keys]), [['mutes', { expiresAt: 1 }]]);
+    assert.deepEqual(await migrations.buildIndexes(missing), ['mutes']);
+    assert.deepEqual(await migrations.verifyIndexes(), []);
+});
+
 test('router acknowledges before a config lookup and keeps public commands public', async () => {
     const router = require('../src/events/interactionCreate');
     const findOne = Config.findOne;
